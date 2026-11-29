@@ -1,0 +1,28 @@
+name: E-mail alert digests
+
+on:
+  # Every Monday at 06:00 UTC (07:00 in Italy in winter, 08:00 in summer).
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Send digests
+        run: node scripts/send-digests.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          DIGEST_FROM: ${{ secrets.DIGEST_FROM }}
+          APP_URL: ${{ vars.APP_URL }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useStore, type Tab } from './store';
 import { initAccount, useAuth } from './lib/account';
 import { startAlertLoop } from './lib/alerts';
+import { initInstall } from './lib/install';
 import { FeedView } from './components/FeedView';
 import { SearchView } from './components/SearchView';
 import { FavoritesView } from './components/FavoritesView';
@@ -43,6 +44,7 @@ export default function App() {
 
   useEffect(() => {
     initAccount();
+    initInstall();
     startAlertLoop();
     // Installed app on phones: lock to portrait where the browser allows it.
     const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };

@@ -3,6 +3,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  # Refresh the shared paper cache (public/data/latest.json) every 30 minutes.
+  schedule:
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -25,6 +28,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Build shared paper cache
+        run: npm run cache
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+        # a failed fetch must not block the deploy: the app falls back to live OpenAlex
+        continue-on-error: true
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/

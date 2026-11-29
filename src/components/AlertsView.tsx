@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { AlertKind } from '../types';
 import { JOURNALS } from '../data/journals';
 import { autocomplete, type Suggestion } from '../lib/openalex';
-import { runAlertCheck } from '../lib/alerts';
+import { nextAlertCheck, runAlertCheck } from '../lib/alerts';
 import { relativeDate } from '../lib/text';
 import { useStore } from '../store';
 import { centerOf, emitFx } from '../lib/fx';
+import { useAuth } from '../lib/account';
+import { accountsEnabled } from '../lib/supabase';
 import { PaperCard } from './PaperCard';
 import { IconBell, IconRefresh, IconTrash } from './Icons';
 
@@ -21,6 +23,8 @@ export function AlertsView() {
   const inbox = useStore((s) => s.data.inbox);
   const checkedAt = useStore((s) => s.data.alertsCheckedAt);
   const notifOn = useStore((s) => s.data.prefs.browserNotifications);
+  const digest = useStore((s) => s.data.prefs.emailDigest);
+  const user = useAuth((s) => s.user);
   const { addRule, toggleRule, removeRule, markInboxRead, clearInbox, setPref, showToast } = useStore.getState();
 
   const [kind, setKind] = useState<AlertKind>('keyword');
@@ -83,7 +87,7 @@ export function AlertsView() {
   return (
     <div className="alerts-view">
       <h1 className="large-title">Alerts</h1>
-      <p className="muted small">VetASAP collects new papers that match your rules. It checks when you open the app and every 30 minutes while it is open.</p>
+      <p className="muted small">VetASAP collects new papers that match your rules once a week, and can e-mail them to you every Monday.</p>
 
       <form className="rule-form card-plain" onSubmit={add}>
         <div className="segmented wide">
@@ -183,7 +187,43 @@ export function AlertsView() {
             <button className={`btn ${notifOn ? 'primary' : ''}`} onClick={enableNotifications}>
               <IconBell size={18} /> {notifOn ? 'Browser notifications on' : 'Notify me in this browser'}
             </button>
-            {checkedAt && <span className="muted small">Last checked {relativeDate(checkedAt.slice(0, 10))}, {new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+            {checkedAt && (
+              <span className="muted small">
+                Updated {relativeDate(checkedAt.slice(0, 10)).toLowerCase()} · next weekly update{' '}
+                {new Date(nextAlertCheck(checkedAt)!).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      {rules.length > 0 && (
+        <section>
+          <h3 className="section-title">📬 E-mail me new matches</h3>
+          <div className="card-plain digest-card">
+            {accountsEnabled && user ? (
+              <>
+                <p className="muted small">Even when the app is closed. Sent to {user.email}.</p>
+                <div className="segmented wide">
+                  {(['off', 'weekly'] as const).map((f) => (
+                    <button
+                      key={f}
+                      className={digest === f ? 'on' : ''}
+                      onClick={() => {
+                        setPref('emailDigest', f);
+                        if (f !== 'off') showToast('📬 Weekly digest on: every Monday morning');
+                      }}
+                    >
+                      {f === 'off' ? 'Off' : 'Every Monday'}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="muted small" style={{ margin: 0 }}>
+                {accountsEnabled ? 'Sign in (Account tab) to get your alerts by e-mail, even when the app is closed.' : 'E-mail alerts need accounts, which are not set up on this server yet.'}
+              </p>
+            )}
           </div>
         </section>
       )}

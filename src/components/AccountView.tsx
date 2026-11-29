@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { accountsEnabled } from '../lib/supabase';
-import { resendVerification, sendPasswordReset, setNewPassword, signIn, signOut, signUp, useAuth } from '../lib/account';
+import { deleteAccount, resendVerification, sendPasswordReset, setNewPassword, signIn, signOut, signUp, useAuth } from '../lib/account';
 import { getOpenAlexKey, setOpenAlexKey } from '../lib/openalex';
 import { useStore } from '../store';
+import { InstallCard } from './InstallCard';
 
 type Mode = 'signin' | 'signup' | 'reset';
 
@@ -43,6 +44,7 @@ export function AccountView() {
           <button className="btn" onClick={signOut}>
             Sign out
           </button>
+          <DeleteAccount />
         </div>
       ) : (
         <AuthForm />
@@ -61,6 +63,8 @@ export function AccountView() {
         </ul>
       </section>
 
+      <InstallCard />
+
       <OpenAlexKeyForm />
 
       <section className="about muted small">
@@ -69,6 +73,47 @@ export function AccountView() {
           author details.
         </p>
       </section>
+    </div>
+  );
+}
+
+function DeleteAccount() {
+  const [step, setStep] = useState<'idle' | 'confirm' | 'busy'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const showToast = useStore((s) => s.showToast);
+  if (step === 'idle')
+    return (
+      <div className="danger-zone">
+        <button className="link-btn danger-link" onClick={() => setStep('confirm')}>
+          Delete account…
+        </button>
+      </div>
+    );
+  return (
+    <div className="danger-zone confirm">
+      <p className="small">
+        <strong>Delete your account permanently?</strong> Your e-mail, favorites, journals, interests and alerts are erased from our server. This cannot be undone.
+      </p>
+      {error && <p className="error">{error}</p>}
+      <div className="danger-actions">
+        <button className="btn" disabled={step === 'busy'} onClick={() => setStep('idle')}>
+          Cancel
+        </button>
+        <button
+          className="btn danger"
+          disabled={step === 'busy'}
+          onClick={async () => {
+            setStep('busy');
+            const err = await deleteAccount();
+            if (err) {
+              setError(err);
+              setStep('confirm');
+            } else showToast('Account deleted. Goodbye 👋');
+          }}
+        >
+          {step === 'busy' ? 'Deleting…' : 'Delete forever'}
+        </button>
+      </div>
     </div>
   );
 }

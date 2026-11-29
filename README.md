@@ -7,13 +7,13 @@ A free web app for veterinarians: one feed of the newest ASAP / early-view paper
 - **Swipe**: swipe right (or 👍) to follow a paper's topic and get more like it; swipe left (or 👎) to see fewer. Works in the list and in a Tinder-style card deck.
 - **Journals panel**: choose which of 33 veterinary journals appear in your feed. Star journals to pin them first.
 - **Search**: by anything, title, author (with autocomplete), keyword or DOI, with year range and scope. Best-match ranking also finds similar wording. Tap 🔍 on a card to find similar papers.
-- **Alerts**: rules for keywords, authors, journals or topics. Matching new papers collect in an inbox, with optional browser notifications.
-- **Accounts**: e-mail + password with e-mail verification (Supabase). Favorites, journals, interests and alerts sync across devices. Without an account, everything is saved in the browser.
-- Phones are portrait only: a "rotate your phone" screen in landscape, and an orientation lock when installed to the home screen. Desktop uses a sidebar + feed layout. Light mode only.
+- **Alerts**: rules for keywords, authors, journals or topics. New matches are collected **once a week** into an inbox, and signed-in users can get them by **e-mail every Monday**, even with the app closed.
+- **Accounts**: e-mail + password with e-mail verification (Supabase). Favorites, journals, interests and alerts sync across devices. Users can delete their account and all its data. Without an account, everything is saved in the browser.
+- **Install as an app**: on Android (Chrome), desktop Chrome/Edge and iPhone (Safari → Add to Home Screen) VetASAP installs with its own icon and opens full screen. Phones are portrait only. Light mode only.
 
 ## Data sources
 
-All free, open scholarly APIs, called directly from the browser:
+All free, open scholarly APIs:
 
 | Source | Used for |
 | --- | --- |
@@ -23,7 +23,11 @@ All free, open scholarly APIs, called directly from the browser:
 
 Where a paper has no publisher keywords, VetASAP derives them from its title and abstract.
 
-**OpenAlex allowance:** without a key, OpenAlex gives each network (IP address) a free daily budget: about 1,000 list requests or 100 searches. One user stays well within that. Many users behind one shared address (a university network, say) can run out. Users can paste their own free key under **Account → Data allowance**; it stays in their browser. Responses are cached for 10 minutes. For a large public launch, see *Next steps*.
+### Shared paper cache
+
+Every 30 minutes GitHub Actions runs `npm run cache`, which downloads the 400 newest papers from all 33 journals (about two weeks) into `data/latest.json` and publishes it with the site. The feed's first screens, the suggestions and most weekly alert checks read this one file, so visitors spend none of their own OpenAlex allowance. Only scrolling past the cached two weeks, searching, opening author details and author alerts call OpenAlex directly.
+
+Without a key, OpenAlex gives each network (IP address) a small free daily budget. Users can paste their own free key under **Account → Data allowance**. Adding an `OPENALEX_API_KEY` repository secret gives the cache job its own allowance.
 
 ## Run locally
 
@@ -31,28 +35,44 @@ Needs Node 20+.
 
 ```bash
 npm install
+npm run cache    # optional: build the shared paper cache locally
 npm run dev      # http://localhost:5180
-npm test         # unit tests (recommender, text helpers, sync merge)
+npm test         # unit tests
 npm run build    # production build in dist/
+npm run icons    # regenerate PNG app icons from public/icon.svg
 ```
 
 ## Accounts (Supabase)
 
 The app runs in guest mode until Supabase is configured.
 
-1. Create a free project at [supabase.com](https://supabase.com).
-2. **SQL Editor → New query**: paste `supabase/schema.sql` and run it. This creates the `user_state` table with row-level security, so each user can only read and write their own row.
-3. **Authentication → Providers → Email**: keep *Confirm email* on, so new accounts must verify their address.
-4. **Authentication → URL Configuration**: set *Site URL* to where the app is hosted (e.g. `https://fragolarika-lang.github.io/VetASAP/`). Add `http://localhost:5180/` to the redirect URLs for local testing.
-5. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (Settings → API). The anon key is meant to be public; the row-level security policies protect the data.
+1. Create a free project at [supabase.com](https://supabase.com) (pick an EU region).
+2. **SQL Editor → New query**: paste `supabase/schema.sql` and run it. It creates `user_state` (one row per user, row level security), `digest_log` (used only by the e-mail job) and the `delete_my_account()` function. Safe to run again after updates.
+3. **Authentication → Sign In / Providers → Email**: keep *Confirm email* on; minimum password length 8.
+4. **Authentication → URL Configuration**: *Site URL* `https://fragolarika-lang.github.io/VetASAP/`; add it and `http://localhost:5180/**` to *Redirect URLs*.
+5. **Authentication → Emails → SMTP Settings**: connect a real e-mail sender (e.g. Resend). Supabase's built-in sender is limited to a few e-mails an hour.
+6. Local: copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (Project Settings → API). The anon/publishable key is meant to be public; row level security protects the data. **Never** put the service_role/secret key in the app.
+
+## Weekly e-mail alerts
+
+`.github/workflows/digests.yml` runs `scripts/send-digests.mjs` every Monday at 06:00 UTC. For each verified user who turned on the weekly e-mail in Alerts, it checks their rules and sends new matches through [Resend](https://resend.com). It skips quietly until these repository **secrets** exist:
+
+| Secret | Value |
+| --- | --- |
+| `SUPABASE_URL` | `https://<project>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service_role / secret key (server only) |
+| `RESEND_API_KEY` | from resend.com |
+| `DIGEST_FROM` | e.g. `VetASAP <alerts@your-domain.com>` (a domain verified in Resend) |
+
+Optional: secret `OPENALEX_API_KEY`, variable `APP_URL`. Test with **Actions → E-mail alert digests → Run workflow**.
 
 ## Deploy to GitHub Pages
 
-`.github/workflows/deploy.yml` builds and publishes the site on every push to `main`.
+`.github/workflows/deploy.yml` builds and publishes the site on every push to `main` and every 30 minutes (to refresh the paper cache).
 
 1. Repo **Settings → Pages → Source: GitHub Actions**.
-2. Repo **Settings → Secrets and variables → Actions → Variables**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (optional; without them the site runs in guest mode).
-3. Push to `main`. The site appears at `https://<user>.github.io/VetASAP/`.
+2. Repo **Settings → Secrets and variables → Actions → Variables**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (without them the site runs in guest mode).
+3. Push to `main`. The site appears at `https://fragolarika-lang.github.io/VetASAP/`.
 
 ## Project layout
 
@@ -60,17 +80,16 @@ The app runs in guest mode until Supabase is configured.
 src/
   data/journals.ts        journal catalog (OpenAlex source ids), groups, colours
   lib/openalex.ts         OpenAlex client, normalisation, caching, quota handling
+  lib/feedCache.ts        reads the shared paper cache
   lib/enrich.ts           Europe PMC + ORCID enrichment
   lib/recommender.ts      content-based ranking for the main feed
-  lib/alerts.ts           alert rules → inbox
-  lib/account.ts          Supabase auth + sync
+  lib/alerts.ts           weekly alert rules → inbox
+  lib/account.ts          Supabase auth, sync, account deletion
+  lib/install.ts          install-as-app support
+  lib/fx.ts               vet-themed animations
   hooks/useFeed.ts        paging, suggestions, ranking
   components/             UI (feed, card, author sheet, search, alerts, account…)
-supabase/schema.sql       database table + row-level security
+public/sw.js              service worker (offline shell, installability)
+scripts/                  cache builder, e-mail digests, icon generator
+supabase/schema.sql       database tables, row level security, delete-account function
 ```
-
-## Next steps
-
-- **Shared server cache**: a small scheduled job (e.g. a Supabase Edge Function) that fetches each journal's newest papers every 30 minutes with one OpenAlex key and serves them to everyone. This removes the per-network allowance problem and speeds up first load.
-- **Alerts while the app is closed**: the same job checks each user's rules and sends Web Push or e-mail digests.
-- **Native iOS app**: this web app is the reference implementation. A SwiftUI version can reuse the same data sources and Supabase backend (building it needs a Mac with Xcode).

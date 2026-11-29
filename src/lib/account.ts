@@ -130,6 +130,16 @@ export async function setNewPassword(password: string): Promise<string | null> {
   return error?.message ?? null;
 }
 
+/** Permanently delete the signed-in account and its synced data. */
+export async function deleteAccount(): Promise<string | null> {
+  if (!supabase) return 'Accounts are not configured on this server.';
+  const { error } = await supabase.rpc('delete_my_account');
+  if (error) return error.message;
+  await supabase.auth.signOut();
+  useStore.getState().replaceUserData(defaultUserData());
+  return null;
+}
+
 export async function signOut() {
   if (!supabase) return;
   await supabase.auth.signOut();

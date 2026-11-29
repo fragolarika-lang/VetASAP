@@ -17,7 +17,7 @@ export interface UserData {
   rules: AlertRule[];
   inbox: InboxItem[];
   alertsCheckedAt?: string;
-  prefs: { researchOnly: boolean; browserNotifications: boolean };
+  prefs: { researchOnly: boolean; browserNotifications: boolean; emailDigest: 'off' | 'weekly' };
   updatedAt: number;
 }
 
@@ -30,7 +30,7 @@ export const defaultUserData = (): UserData => ({
   interests: [],
   rules: [],
   inbox: [],
-  prefs: { researchOnly: true, browserNotifications: false },
+  prefs: { researchOnly: true, browserNotifications: false, emailDigest: 'off' },
   updatedAt: 0,
 });
 

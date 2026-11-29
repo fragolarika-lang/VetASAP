@@ -1,13 +1,18 @@
 // Alert rules: collect new papers matching keywords, authors, journals or
-// topics into an inbox. Checked when the app opens and every 30 minutes while
-// it stays open. (Alerts while the app is closed need a server job; see README.)
+// topics into an inbox. Refreshed once a week: when the app is opened and the
+// last check is 7+ days old. Weekly e-mails come from scripts/send-digests.mjs.
 import type { AlertRule, InboxItem } from '../types';
 import { ALL_JOURNAL_IDS } from '../data/journals';
 import { fetchWorks, filter, isResearchPaper, orIds, PAPER_TYPES, QuotaError } from './openalex';
 import { daysAgoIso, todayIso } from './text';
 import { useStore } from '../store';
+import { loadFeedCache } from './feedCache';
+import type { Paper } from '../types';
 
-const INTERVAL_MS = 30 * 60 * 1000;
+/** Alerts refresh at most once a week. */
+export const ALERT_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
+/** While the app stays open, look every hour whether the weekly check is due. */
+const DUE_POLL_MS = 60 * 60 * 1000;
 
 function ruleFilter(rule: AlertRule): { filter: string; search?: string } {
   const catalog = `primary_location.source.id:${orIds(ALL_JOURNAL_IDS)}`;
@@ -28,7 +33,31 @@ export async function checkRules(rules: AlertRule[], since: string): Promise<Inb
   const found = new Map<string, InboxItem>();
   const receivedAt = new Date().toISOString();
   const researchOnly = useStore.getState().data.prefs.researchOnly;
+  const cache = await loadFeedCache();
+  const add = (paper: Paper, ruleId: string) => {
+    const ex = found.get(paper.id);
+    if (ex) ex.ruleIds.push(ruleId);
+    else found.set(paper.id, { paper, ruleIds: [ruleId], receivedAt, read: false });
+  };
   for (const rule of rules.filter((r) => r.enabled)) {
+    // Keyword, journal and topic rules are matched against the shared cache for
+    // free when it covers the period; author rules span every journal, so they
+    // always ask OpenAlex.
+    if (cache && rule.kind !== 'author' && since >= cache.oldest) {
+      const needle = rule.value.toLowerCase();
+      for (const p of cache.papers) {
+        if (p.date < since) continue;
+        if (researchOnly && !isResearchPaper(p)) continue;
+        const hit =
+          rule.kind === 'journal'
+            ? p.journalId === rule.value
+            : rule.kind === 'topic'
+              ? p.topics.some((t) => t.id === rule.value)
+              : `${p.title} ${p.abstract ?? ''} ${p.keywords.join(' ')}`.toLowerCase().includes(needle);
+        if (hit) add(p, rule.id);
+      }
+      continue;
+    }
     try {
       const f = ruleFilter(rule);
       const page = await fetchWorks({
@@ -38,9 +67,7 @@ export async function checkRules(rules: AlertRule[], since: string): Promise<Inb
       });
       for (const paper of page.papers) {
         if (researchOnly && rule.kind !== 'author' && !isResearchPaper(paper)) continue;
-        const ex = found.get(paper.id);
-        if (ex) ex.ruleIds.push(rule.id);
-        else found.set(paper.id, { paper, ruleIds: [rule.id], receivedAt, read: false });
+        add(paper, rule.id);
       }
     } catch (e) {
       if (e instanceof QuotaError) break;
@@ -52,22 +79,24 @@ export async function checkRules(rules: AlertRule[], since: string): Promise<Inb
 
 let running = false;
 
-export async function runAlertCheck(onlyRuleIds?: string[]) {
+export async function runAlertCheck(onlyRuleIds?: string[]): Promise<number | undefined> {
   if (running) return;
   const { data, addToInbox } = useStore.getState();
   const rules = onlyRuleIds ? data.rules.filter((r) => onlyRuleIds.includes(r.id)) : data.rules;
   if (!rules.some((r) => r.enabled)) return;
   running = true;
   try {
-    // Look back a few days past the last check: papers are often indexed
+    // Look back two days past the last weekly check: papers are often indexed
     // with an online date a little before they reach OpenAlex.
-    const last = data.alertsCheckedAt?.slice(0, 10);
-    const since = onlyRuleIds || !last ? daysAgoIso(14) : minDate(last, daysAgoIso(4));
+    const last = data.alertsCheckedAt ? new Date(new Date(data.alertsCheckedAt).getTime() - 2 * 86_400_000).toISOString().slice(0, 10) : undefined;
+    const since = onlyRuleIds || !last ? daysAgoIso(14) : minDate(last, daysAgoIso(9));
     const items = await checkRules(rules, since);
     const known = new Set(useStore.getState().data.inbox.map((i) => i.paper.id));
     const fresh = items.filter((i) => !known.has(i.paper.id));
-    addToInbox(items, new Date().toISOString());
+    // A check of one new rule does not reset the weekly clock.
+    addToInbox(items, onlyRuleIds && data.alertsCheckedAt ? data.alertsCheckedAt : new Date().toISOString());
     if (fresh.length) notify(fresh.length);
+    return fresh.length;
   } finally {
     running = false;
   }
@@ -80,18 +109,27 @@ function minDate(a: string, b: string) {
 function notify(count: number) {
   const { prefs } = useStore.getState().data;
   if (!prefs.browserNotifications || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-  if (document.visibilityState === 'visible') return;
+  if (document.visibilityState === 'visible') {
+    useStore.getState().showToast(`🔔 ${count} new paper${count > 1 ? 's' : ''} in Alerts this week`);
+    return;
+  }
   new Notification('VetASAP', { body: `${count} new paper${count > 1 ? 's' : ''} match your alerts`, icon: import.meta.env.BASE_URL + 'icon.svg' });
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
 
+/** When the next weekly refresh is due (ISO), or undefined if never checked. */
+export function nextAlertCheck(checkedAt?: string): string | undefined {
+  return checkedAt ? new Date(new Date(checkedAt).getTime() + ALERT_PERIOD_MS).toISOString() : undefined;
+}
+
+function checkIfDue() {
+  const at = useStore.getState().data.alertsCheckedAt;
+  if (!at || Date.now() - new Date(at).getTime() >= ALERT_PERIOD_MS) runAlertCheck();
+}
+
 export function startAlertLoop() {
   if (timer) return;
-  setTimeout(() => runAlertCheck(), 4000);
-  // Only while the tab is visible (saves the user's OpenAlex allowance),
-  // unless they asked for browser notifications.
-  timer = setInterval(() => {
-    if (document.visibilityState === 'visible' || useStore.getState().data.prefs.browserNotifications) runAlertCheck();
-  }, INTERVAL_MS);
+  setTimeout(checkIfDue, 4000);
+  timer = setInterval(checkIfDue, DUE_POLL_MS);
 }

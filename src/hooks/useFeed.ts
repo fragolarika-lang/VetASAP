@@ -4,6 +4,7 @@ import { ALL_JOURNAL_IDS } from '../data/journals';
 import { fetchLatest, fetchWorks, filter, isResearchPaper, orIds, PAPER_TYPES, QuotaError } from '../lib/openalex';
 import { HIDE_BELOW, rank, topInterests, type Ranked } from '../lib/recommender';
 import { daysAgoIso, todayIso } from '../lib/text';
+import { loadFeedCache } from '../lib/feedCache';
 
 interface FeedOptions {
   journalIds: string[];
@@ -26,23 +27,30 @@ export interface FeedResult {
 }
 
 const MIN_BATCH = 10;
+/** Papers shown per screen when they come from the shared cache. */
+const PAGE_SIZE = 40;
 const MAX_SUGGESTIONS = 20;
 
 export function useFeed(o: FeedOptions): FeedResult {
   const [batches, setBatches] = useState<Paper[][]>([]);
-  const [cursor, setCursor] = useState<string | undefined>('1');
+  // 'cache' = start from the shared cache file, then OpenAlex page numbers
+  const [cursor, setCursor] = useState<string | undefined>('cache');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<Paper[]>([]);
   const [nonce, setNonce] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const seen = useRef(new Set<string>());
+  /** Cached papers not shown yet. */
+  const queue = useRef<Paper[]>([]);
+  /** Live OpenAlex requests only fetch papers older than the cache. */
+  const until = useRef<string | undefined>(undefined);
 
   const key = `${o.journalIds.join('|')}::${o.researchOnly}::${nonce}`;
 
   const loadPage = useCallback(
     async (from: string | undefined, reset: boolean) => {
-      if (!from || o.journalIds.length === 0) return;
+      if (o.journalIds.length === 0 || (!from && queue.current.length === 0)) return;
       abortRef.current?.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
@@ -51,9 +59,25 @@ export function useFeed(o: FeedOptions): FeedResult {
       try {
         let next: string | undefined = from;
         const collected: Paper[] = [];
+        // First screen: the shared cache (free). Older papers: live OpenAlex.
+        if (next === 'cache') {
+          next = '1';
+          const cache = await loadFeedCache();
+          if (cache) {
+            until.current = cache.oldest;
+            const wanted = new Set(o.journalIds);
+            for (const p of cache.papers) {
+              if (!wanted.has(p.journalId ?? '') || seen.current.has(p.id)) continue;
+              if (o.researchOnly && !isResearchPaper(p)) continue;
+              seen.current.add(p.id);
+              queue.current.push(p);
+            }
+          }
+        }
+        while (collected.length < PAGE_SIZE && queue.current.length) collected.push(queue.current.shift()!);
         // Keep fetching until a filtered batch is worth showing.
         for (let i = 0; i < 4 && next && collected.length < MIN_BATCH; i++) {
-          const page = await fetchLatest(o.journalIds, { cursor: next, requireAbstract: o.researchOnly, perPage: 50 }, ctrl.signal);
+          const page = await fetchLatest(o.journalIds, { cursor: next, requireAbstract: o.researchOnly, perPage: 50, until: until.current }, ctrl.signal);
           for (const p of page.papers) {
             if (seen.current.has(p.id)) continue;
             if (o.researchOnly && !isResearchPaper(p)) continue;
@@ -78,9 +102,11 @@ export function useFeed(o: FeedOptions): FeedResult {
   // (Re)load when the journal set or filters change.
   useEffect(() => {
     seen.current = new Set();
+    queue.current = [];
+    until.current = undefined;
     setBatches([]);
-    setCursor('1');
-    loadPage('1', true);
+    setCursor('cache');
+    loadPage('cache', true);
     return () => abortRef.current?.abort();
   }, [loadPage]);
 
@@ -96,6 +122,14 @@ export function useFeed(o: FeedOptions): FeedResult {
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
       try {
+        const followed = new Set(o.journalIds);
+        const out = new Map<string, Paper>();
+        const cache = await loadFeedCache();
+        if (cache) {
+          // Free: rank the shared cache (all 33 journals) against the user's interests.
+          for (const p of cache.papers)
+            if (!o.researchOnly || isResearchPaper(p)) out.set(p.id, { ...p, suggested: !followed.has(p.journalId ?? '') });
+        } else {
         const catalog = `primary_location.source.id:${orIds(ALL_JOURNAL_IDS)}`;
         const base = filter(catalog, PAPER_TYPES, 'has_abstract:true', `to_publication_date:${todayIso()}`);
         const phrases = interests.keywords.length ? interests.keywords : interests.terms;
@@ -125,11 +159,10 @@ export function useFeed(o: FeedOptions): FeedResult {
           );
         }
         const pages = await Promise.all(reqs.map((r) => r.catch(() => ({ papers: [] as Paper[] }))));
-        const followed = new Set(o.journalIds);
-        const out = new Map<string, Paper>();
         for (const pg of pages)
           for (const p of pg.papers)
             if (!out.has(p.id) && (!o.researchOnly || isResearchPaper(p))) out.set(p.id, { ...p, suggested: !followed.has(p.journalId ?? '') });
+        }
         // Keep only the closest matches so suggestions never crowd out followed journals.
         const best = rank([...out.values()], o.profile)
           .filter((r) => r.affinity > 0.15)
@@ -139,7 +172,7 @@ export function useFeed(o: FeedOptions): FeedResult {
       } catch {
         /* suggestions are best-effort */
       }
-    }, 2500);
+    }, 1200);
     return () => {
       clearTimeout(t);
       ctrl.abort();
@@ -173,7 +206,7 @@ export function useFeed(o: FeedOptions): FeedResult {
     hidden,
     loading,
     error,
-    done: !cursor && !loading,
+    done: !cursor && !loading && queue.current.length === 0,
     loadMore: () => !loading && loadPage(cursor, false),
     refresh: () => setNonce((n) => n + 1),
     suggestionsCount: o.personalised ? suggestions.filter((s) => items.some((i) => i.paper.id === s.id)).length : 0,

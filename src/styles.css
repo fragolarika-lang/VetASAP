@@ -1644,3 +1644,78 @@ body {
 @keyframes bob {
   to { margin-bottom: 4px; }
 }
+
+/* account deletion */
+.danger-zone {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--sep);
+}
+.danger-link {
+  color: var(--bad);
+  font-size: 14px;
+}
+.danger-zone.confirm {
+  padding: 12px;
+  border: 1.5px solid var(--bad-soft);
+  border-radius: 12px;
+  background: #fff8f8;
+}
+.danger-zone.confirm p {
+  margin: 0 0 8px;
+}
+.danger-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* install as app */
+.install-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.install-card img {
+  flex: none;
+  border-radius: 13px;
+  box-shadow: 0 4px 12px -4px rgba(255, 122, 89, 0.6);
+}
+.install-card p {
+  margin: 2px 0 10px;
+}
+.install-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 4px;
+  padding: 8px 6px 8px 10px;
+  border-radius: 16px;
+  background: linear-gradient(90deg, #fff1eb, #fff8e6);
+  border: 1px solid #ffd8c9;
+  font-size: 13.5px;
+}
+.install-banner img {
+  border-radius: 9px;
+  flex: none;
+}
+.install-banner-text {
+  flex: 1;
+  line-height: 1.3;
+}
+.btn.small-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13.5px;
+}
+@media (min-width: 1024px) {
+  .install-banner {
+    display: none;
+  }
+}
+.digest-card p {
+  margin: 0 0 4px;
+}
+.digest-card .segmented.wide {
+  margin-bottom: 0;
+}

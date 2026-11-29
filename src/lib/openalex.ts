@@ -2,7 +2,7 @@
 // and indexes every major publisher, so it is the backbone of the feed.
 import type { Affiliation, Author, Paper } from '../types';
 import { journalById } from '../data/journals';
-import { abstractFromInvertedIndex, bareDoi, bareOrcid, extractKeyphrases, shortId, todayIso } from './text';
+import { abstractFromInvertedIndex, bareDoi, bareOrcid, cleanAbstract, extractKeyphrases, shortId, todayIso } from './text';
 
 const BASE = 'https://api.openalex.org';
 const SELECT = [
@@ -34,13 +34,15 @@ interface RawAuthorship {
   raw_affiliation_strings?: string[];
   affiliations?: { raw_affiliation_string: string; institution_ids?: string[] }[];
 }
-interface RawWork {
+export interface RawWork {
   id: string;
   doi?: string | null;
   display_name?: string | null;
   publication_date: string;
   type?: string;
   abstract_inverted_index?: Record<string, number[]> | null;
+  /** Plain-text abstract, used by the shared cache file instead of the index. */
+  abstract?: string;
   authorships?: RawAuthorship[];
   keywords?: { display_name: string; score: number }[];
   primary_location?: {
@@ -99,7 +101,7 @@ export function normalizeWork(w: RawWork): Paper {
   const journal = journalById(sourceId);
   const doi = bareDoi(w.doi);
   const title = (w.display_name ?? 'Untitled').replace(/<[^>]+>/g, '');
-  const abstract = abstractFromInvertedIndex(w.abstract_inverted_index);
+  const abstract = abstractFromInvertedIndex(w.abstract_inverted_index) ?? cleanAbstract(w.abstract);
   const tagged = (w.keywords ?? [])
     .filter((k) => k.score >= 0.3)
     .sort((a, b) => b.score - a.score)
@@ -295,7 +297,7 @@ export function isResearchPaper(p: Paper): boolean {
 /** The newest papers from a set of journals, newest first. */
 export function fetchLatest(
   journalIds: string[],
-  opts: { cursor?: string; requireAbstract?: boolean; perPage?: number; since?: string },
+  opts: { cursor?: string; requireAbstract?: boolean; perPage?: number; since?: string; until?: string },
   signal?: AbortSignal,
 ): Promise<Page> {
   return fetchWorks(
@@ -303,7 +305,7 @@ export function fetchLatest(
       filter: filter(
         `primary_location.source.id:${orIds(journalIds)}`,
         PAPER_TYPES,
-        `to_publication_date:${todayIso()}`,
+        `to_publication_date:${opts.until ?? todayIso()}`,
         opts.since && `from_publication_date:${opts.since}`,
         opts.requireAbstract && 'has_abstract:true',
       ),

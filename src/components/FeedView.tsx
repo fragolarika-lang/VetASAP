@@ -5,6 +5,7 @@ import { isEmpty } from '../lib/recommender';
 import { useStore } from '../store';
 import { IconCards, IconList, IconRefresh } from './Icons';
 import { JournalChips } from './JournalChips';
+import { InstallBanner } from './InstallCard';
 import { PaperCard } from './PaperCard';
 import { SwipeDeck } from './SwipeDeck';
 
@@ -43,6 +44,7 @@ export function FeedView() {
   return (
     <div className="feed">
       <JournalChips />
+      <InstallBanner />
 
       <div className="feed-head">
         <div>

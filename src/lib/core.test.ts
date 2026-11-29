@@ -104,3 +104,21 @@ describe('account merge', () => {
     expect(m.followedJournals).toEqual(['B']);
   });
 });
+
+describe('shared cache format', () => {
+  it('normalizes works that carry a plain-text abstract instead of the inverted index', async () => {
+    const { normalizeWork } = await import('./openalex');
+    const abstract = 'Dogs with chronic enteropathy were enrolled in a prospective trial of a hydrolysed diet over twelve weeks.';
+    const p = normalizeWork({
+      id: 'https://openalex.org/W1',
+      display_name: 'Hydrolysed diet in canine chronic enteropathy',
+      publication_date: '2026-11-20',
+      abstract,
+      authorships: [],
+      primary_location: { source: { id: 'https://openalex.org/S69093139', display_name: 'JVIM' } },
+    });
+    expect(p.abstract).toBe(abstract);
+    expect(p.journalName).toBe('Journal of Veterinary Internal Medicine');
+    expect(p.keywords.length).toBeGreaterThan(0);
+  });
+});
