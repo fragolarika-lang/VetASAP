@@ -18,7 +18,15 @@
 import { readFile } from 'node:fs/promises';
 
 const env = (k) => process.env[k]?.trim() || '';
-const SUPABASE_URL = env('SUPABASE_URL').replace(/\/$/, '');
+// keep only https://<project>.supabase.co, even if a longer dashboard URL was pasted
+const SUPABASE_URL = (() => {
+  const raw = env('SUPABASE_URL');
+  try {
+    return raw ? new URL(raw.includes('://') ? raw : `https://${raw}`).origin : '';
+  } catch {
+    return '';
+  }
+})();
 const SERVICE_KEY = env('SUPABASE_SERVICE_ROLE_KEY');
 const RESEND_KEY = env('RESEND_API_KEY');
 const FROM = env('DIGEST_FROM');

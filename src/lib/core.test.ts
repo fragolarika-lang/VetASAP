@@ -122,3 +122,12 @@ describe('shared cache format', () => {
     expect(p.keywords.length).toBeGreaterThan(0);
   });
 });
+
+describe('supabase url', () => {
+  it('keeps only the project origin from pasted dashboard addresses', async () => {
+    const { cleanSupabaseUrl } = await import('./supabase');
+    expect(cleanSupabaseUrl('https://abc.supabase.co/rest/v1/  ')).toBe('https://abc.supabase.co');
+    expect(cleanSupabaseUrl(' abc.supabase.co ')).toBe('https://abc.supabase.co');
+    expect(cleanSupabaseUrl('')).toBeUndefined();
+  });
+});
