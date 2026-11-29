@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>VetASAP</title>
+  <rect width="120" height="120" rx="28" fill="#ff7a59"/>
+  <path d="M32 24 H72 L90 42 V96 H32 Z" fill="#fff"/>
+  <path d="M72 24 C70 40 76 50 92 52 C96 40 88 28 72 24 Z" fill="#8f5d16"/>
+  <g stroke="#ffc4b3" stroke-width="5" stroke-linecap="round">
+    <path d="M42 50 H62"/>
+    <path d="M42 62 H78"/>
+    <path d="M42 74 H70"/>
+  </g>
+  <ellipse cx="74" cy="86" rx="6" ry="4.5" fill="#2b2b2b"/>
+</svg>
